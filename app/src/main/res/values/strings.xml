@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Debt Manager</string>
+    <string name="brand_title">My Debt Manager</string>
+    <string name="subtitle_overview">Plan • Track • Be Debt Free</string>
+    <string name="subtitle_debts">Manage All Your Debts</string>
+    <string name="subtitle_plan">Achieve Debt Free Life</string>
+
+    <string name="nav_overview">Overview</string>
+    <string name="nav_debts">Debts</string>
+    <string name="nav_plan">Plan</string>
+
+    <string name="label_total_debt">Total Debt</string>
+    <string name="label_remaining_debt">Remaining Debt</string>
+    <string name="label_paid_so_far">Paid So Far</string>
+    <string name="label_remaining">Remaining</string>
+    <string name="label_paid">Paid</string>
+    <string name="label_monthly_target">Monthly Target</string>
+    <string name="label_target_date">Target Date</string>
+    <string name="label_not_set">Not Set</string>
+    <string name="label_upcoming_payments">Upcoming Payments</string>
+    <string name="label_view_all">View All →</string>
+    <string name="label_quick_actions">Quick Actions</string>
+
+    <string name="action_add_debt">Add Debt</string>
+    <string name="action_add_new_debt">Add New Debt</string>
+    <string name="action_make_payment">Make Payment</string>
+    <string name="action_view_report">View Report</string>
+    <string name="action_set_reminder">Set Reminder</string>
+
+    <string name="empty_upcoming_title">No upcoming payments yet</string>
+    <string name="empty_upcoming_body">Add your first debt to track due dates and installments.</string>
+    <string name="empty_debts_title">No debts added yet</string>
+    <string name="empty_debts_body">Tap Add New Debt below to start tracking your balances.</string>
+
+    <string name="filter_all">All</string>
+    <string name="search_debts_hint">Search creditor or notes…</string>
+
+    <string name="label_your_plan_goal">Your Plan Goal</string>
+    <string name="label_payment_plan">Payment Plan</string>
+    <string name="action_edit_plan">Edit Plan</string>
+    <string name="label_monthly_payment">Monthly Payment</string>
+    <string name="label_daily_payment">Daily Payment</string>
+    <string name="label_smart_tips">Smart Tips</string>
+    <string name="label_plan_tools">Plan Tools</string>
+    <string name="tool_debt_calculator">Debt Calculator</string>
+    <string name="tool_repayment_strategy">Repayment Strategy</string>
+    <string name="tool_installment_calendar">Installment Calendar</string>
+    <string name="tool_progress_report">Progress Report</string>
+    <string name="title_gemini_advisor">Gemini AI Advisor</string>
+    <string name="subtitle_gemini_advisor">আপনার ঋণ অনুযায়ী করণীয় সব পরামর্শ জানুন</string>
+    <string name="action_ask_ai">AI চ্যাট</string>
+
+    <string name="cd_wallet_brand">My Debt Manager Logo</string>
+    <string name="cd_settings">Settings</string>
+    <string name="cd_search">Search Debts</string>
+    <string name="cd_add_debt">Add Debt</string>
+    <string name="cd_analytics">View Progress Report</string>
+    <string name="cd_back">Navigate Back</string>
+    <string name="cd_delete">Delete</string>
+
+    <string name="reminder_channel_name">Payment Reminders</string>
+    <string name="reminder_channel_desc">Alerts for scheduled debt payment due dates</string>
+    <string name="reminder_notification_default_title">Debt Payment Reminder</string>
+    <string name="reminder_notification_default_body">Remember to review and log your scheduled payment.</string>
+</resources>
