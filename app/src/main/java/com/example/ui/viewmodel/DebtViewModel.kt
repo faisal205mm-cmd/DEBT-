@@ -156,6 +156,12 @@ class DebtViewModel(
         }
     }
 
+    fun updateGeminiApiKey(apiKey: String) {
+        viewModelScope.launch {
+            repository.updateGeminiApiKey(apiKey)
+        }
+    }
+
     fun addReminder(
         title: String,
         debtId: Long?,

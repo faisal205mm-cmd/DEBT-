@@ -3,6 +3,7 @@ package com.example
 import com.example.data.local.DebtCategory
 import com.example.data.local.DebtEntity
 import com.example.data.local.PaymentType
+import com.example.data.local.PlanSettings
 import com.example.ui.util.FormatUtils
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -42,5 +43,12 @@ class ExampleUnitTest {
         val settledDebt = debt.copy(paidAmount = 50_000.0)
         assertTrue(settledDebt.isSettled)
         assertFalse(settledDebt.isOverdue(now))
+    }
+
+    @Test
+    fun `plan settings defaults geminiApiKey to empty`() {
+        val settings = PlanSettings()
+        assertEquals("", settings.geminiApiKey)
+        assertEquals("৳", settings.currencySymbol)
     }
 }

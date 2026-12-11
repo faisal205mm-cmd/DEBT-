@@ -278,6 +278,7 @@ fun DebtManagerApp(
                     onSendMessage = { prompt -> aiChatViewModel.sendMessage(prompt, uiState) },
                     onRetry = { aiChatViewModel.retryLastFailed(uiState) },
                     onClearChat = aiChatViewModel::clearChat,
+                    onOpenSettings = { navController.navigate(Routes.SETTINGS) },
                     onBack = { navController.popBackStack() }
                 )
             }
@@ -344,6 +345,7 @@ fun DebtManagerApp(
                 SettingsScreen(
                     uiState = uiState,
                     onSelectCurrency = viewModel::updateCurrency,
+                    onSaveGeminiApiKey = viewModel::updateGeminiApiKey,
                     onResetAll = viewModel::resetAllData,
                     onBack = { navController.popBackStack() }
                 )

@@ -89,6 +89,7 @@ fun AiPlanChatScreen(
     onSendMessage: (String) -> Unit,
     onRetry: () -> Unit,
     onClearChat: () -> Unit,
+    onOpenSettings: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -290,30 +291,53 @@ fun AiPlanChatScreen(
                                     style = MaterialTheme.typography.bodySmall,
                                     color = InkBlack
                                 )
-                                Surface(
-                                    shape = CircleShape,
-                                    color = DeepPink,
-                                    modifier = Modifier
-                                        .clip(CircleShape)
-                                        .clickable(onClick = onRetry)
-                                        .testTag("ai_chat_retry_button")
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                                        verticalAlignment = Alignment.CenterVertically
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = DeepPink,
+                                        modifier = Modifier
+                                            .clip(CircleShape)
+                                            .clickable(onClick = onRetry)
+                                            .testTag("ai_chat_retry_button")
                                     ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Refresh,
-                                            contentDescription = null,
-                                            tint = PureWhite,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text(
-                                            text = "আবার চেষ্টা করুন",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = PureWhite
-                                        )
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Refresh,
+                                                contentDescription = null,
+                                                tint = PureWhite,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text(
+                                                text = "আবার চেষ্টা করুন",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = PureWhite
+                                            )
+                                        }
+                                    }
+                                    if (uiState.planSettings.geminiApiKey.isBlank()) {
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = PureWhite,
+                                            border = BorderStroke(1.dp, DeepPink),
+                                            modifier = Modifier
+                                                .clip(CircleShape)
+                                                .clickable(onClick = onOpenSettings)
+                                                .testTag("ai_chat_open_settings_button")
+                                        ) {
+                                            Text(
+                                                text = "Settings-এ API Key দিন",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = DeepPink,
+                                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                                            )
+                                        }
                                     }
                                 }
                             }

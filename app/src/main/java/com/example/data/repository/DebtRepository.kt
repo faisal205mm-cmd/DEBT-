@@ -95,6 +95,8 @@ class DebtRepository(
 
     suspend fun updateStrategy(strategy: RepaymentStrategy) = prefs.updateStrategy(strategy)
 
+    suspend fun updateGeminiApiKey(apiKey: String) = prefs.updateGeminiApiKey(apiKey)
+
     suspend fun resetAllData() {
         database.withTransaction {
             dao.deleteAllDebts()

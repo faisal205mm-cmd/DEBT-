@@ -17,7 +17,8 @@ data class PlanSettings(
     val monthlyTarget: Double = 0.0,
     val targetDateMillis: Long? = null,
     val currencySymbol: String = "৳",
-    val strategy: RepaymentStrategy = RepaymentStrategy.AVALANCHE
+    val strategy: RepaymentStrategy = RepaymentStrategy.AVALANCHE,
+    val geminiApiKey: String = ""
 )
 
 class PlanPreferencesDataStore(private val context: Context) {
@@ -26,6 +27,7 @@ class PlanPreferencesDataStore(private val context: Context) {
         val TARGET_DATE_MILLIS = longPreferencesKey("target_date_millis")
         val CURRENCY_SYMBOL = stringPreferencesKey("currency_symbol")
         val STRATEGY = stringPreferencesKey("repayment_strategy")
+        val GEMINI_API_KEY = stringPreferencesKey("gemini_api_key")
     }
 
     val planSettings: Flow<PlanSettings> = context.planDataStore.data.map { prefs ->
@@ -34,7 +36,8 @@ class PlanPreferencesDataStore(private val context: Context) {
             monthlyTarget = prefs[Keys.MONTHLY_TARGET] ?: 0.0,
             targetDateMillis = if (rawTargetDate != null && rawTargetDate > 0L) rawTargetDate else null,
             currencySymbol = prefs[Keys.CURRENCY_SYMBOL] ?: "৳",
-            strategy = RepaymentStrategy.fromRaw(prefs[Keys.STRATEGY] ?: RepaymentStrategy.AVALANCHE.name)
+            strategy = RepaymentStrategy.fromRaw(prefs[Keys.STRATEGY] ?: RepaymentStrategy.AVALANCHE.name),
+            geminiApiKey = prefs[Keys.GEMINI_API_KEY].orEmpty()
         )
     }
 
@@ -58,6 +61,17 @@ class PlanPreferencesDataStore(private val context: Context) {
     suspend fun updateStrategy(strategy: RepaymentStrategy) {
         context.planDataStore.edit { prefs ->
             prefs[Keys.STRATEGY] = strategy.name
+        }
+    }
+
+    suspend fun updateGeminiApiKey(apiKey: String) {
+        val cleaned = apiKey.trim()
+        context.planDataStore.edit { prefs ->
+            if (cleaned.isNotEmpty()) {
+                prefs[Keys.GEMINI_API_KEY] = cleaned
+            } else {
+                prefs.remove(Keys.GEMINI_API_KEY)
+            }
         }
     }
 
