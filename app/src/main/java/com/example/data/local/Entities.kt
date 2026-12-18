@@ -58,13 +58,17 @@ data class DebtEntity(
     val paymentType: String = PaymentType.ONE_TIME.name,
     val dueDateMillis: Long,
     val notes: String = "",
-    val createdAtMillis: Long = System.currentTimeMillis()
+    val createdAtMillis: Long = System.currentTimeMillis(),
+    val principalAmount: Double = 0.0
 ) {
     val categoryEnum: DebtCategory
         get() = DebtCategory.fromRaw(category)
 
     val paymentTypeEnum: PaymentType
         get() = PaymentType.fromRaw(paymentType)
+
+    val receivedAmount: Double
+        get() = if (principalAmount > 0.0) principalAmount else totalAmount
 
     val remainingAmount: Double
         get() = (totalAmount - paidAmount).coerceAtLeast(0.0)

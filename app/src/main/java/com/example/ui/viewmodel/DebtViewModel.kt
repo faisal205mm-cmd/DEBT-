@@ -30,6 +30,7 @@ data class DebtDashboardUiState(
     val selectedCategory: DebtCategory? = null,
     val searchQuery: String = "",
     val totalOriginalDebt: Double = 0.0,
+    val totalReceivedDebt: Double = 0.0,
     val paidSoFar: Double = 0.0,
     val remainingDebt: Double = 0.0,
     val paidPercentage: Int = 0,
@@ -93,6 +94,7 @@ class DebtViewModel(
         existingId: Long = 0L,
         creditorName: String,
         category: DebtCategory,
+        principalAmount: Double,
         totalAmount: Double,
         paidAmount: Double,
         monthlyPayment: Double,
@@ -106,6 +108,7 @@ class DebtViewModel(
         viewModelScope.launch {
             val existing = if (existingId > 0L) uiState.value.debts.firstOrNull { it.id == existingId } else null
             val safeTotal = totalAmount.coerceAtLeast(0.0)
+            val safePrincipal = principalAmount.coerceAtLeast(0.0)
             val safePaid = paidAmount.coerceIn(0.0, safeTotal)
             val entity = DebtEntity(
                 id = existingId,
@@ -120,7 +123,8 @@ class DebtViewModel(
                 paymentType = paymentType.name,
                 dueDateMillis = dueDateMillis,
                 notes = notes.trim(),
-                createdAtMillis = existing?.createdAtMillis ?: System.currentTimeMillis()
+                createdAtMillis = existing?.createdAtMillis ?: System.currentTimeMillis(),
+                principalAmount = safePrincipal
             )
             repository.addOrUpdateDebt(entity)
         }
@@ -135,6 +139,12 @@ class DebtViewModel(
     fun recordPayment(debtId: Long, amount: Double, note: String = "") {
         viewModelScope.launch {
             repository.recordPayment(debtId = debtId, amount = amount, note = note)
+        }
+    }
+
+    fun reversePayment(debtId: Long, amount: Double) {
+        viewModelScope.launch {
+            repository.reversePayment(debtId = debtId, amount = amount)
         }
     }
 
@@ -211,6 +221,7 @@ class DebtViewModel(
     ): DebtDashboardUiState {
         val now = System.currentTimeMillis()
         val totalOriginal = debts.sumOf { it.totalAmount }
+        val totalReceived = debts.sumOf { it.receivedAmount }
         val paidSoFar = debts.sumOf { it.paidAmount }
         val remainingDebt = debts.sumOf { it.remainingAmount }
 
@@ -286,6 +297,7 @@ class DebtViewModel(
             selectedCategory = selectedCategory,
             searchQuery = searchQuery,
             totalOriginalDebt = totalOriginal,
+            totalReceivedDebt = totalReceived,
             paidSoFar = paidSoFar,
             remainingDebt = remainingDebt,
             paidPercentage = paidPct,

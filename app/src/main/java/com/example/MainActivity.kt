@@ -62,6 +62,7 @@ import com.example.ui.modals.DebtFormBottomSheet
 import com.example.ui.modals.EditPlanBottomSheet
 import com.example.ui.modals.MakePaymentBottomSheet
 import com.example.ui.modals.ReminderBottomSheet
+import com.example.ui.modals.ReversePaymentBottomSheet
 import com.example.ui.screens.AiPlanChatScreen
 import com.example.ui.screens.DebtCalculatorScreen
 import com.example.ui.screens.DebtDetailScreen
@@ -136,6 +137,7 @@ fun DebtManagerApp(
     var editingDebt by remember { mutableStateOf<DebtEntity?>(null) }
     var showPaymentSheet by remember { mutableStateOf(false) }
     var paymentPreselectedDebtId by remember { mutableStateOf<Long?>(null) }
+    var reverseTargetDebt by remember { mutableStateOf<DebtEntity?>(null) }
     var showEditPlanSheet by remember { mutableStateOf(false) }
     var showReminderSheet by remember { mutableStateOf(false) }
     var pendingAiPrompt by remember { mutableStateOf<String?>(null) }
@@ -289,10 +291,8 @@ fun DebtManagerApp(
             ) { entry ->
                 val debtId = entry.arguments?.getLong("debtId") ?: 0L
                 val debt by viewModel.observeDebt(debtId).collectAsStateWithLifecycle(initialValue = null)
-                val payments by viewModel.observePaymentsForDebt(debtId).collectAsStateWithLifecycle(initialValue = emptyList())
                 DebtDetailScreen(
                     debt = debt,
-                    payments = payments,
                     currencySymbol = uiState.planSettings.currencySymbol,
                     onBack = { navController.popBackStack() },
                     onEdit = { target ->
@@ -302,6 +302,9 @@ fun DebtManagerApp(
                     onMakePayment = { target ->
                         paymentPreselectedDebtId = target.id
                         showPaymentSheet = true
+                    },
+                    onReversePayment = { target ->
+                        reverseTargetDebt = target
                     },
                     onDelete = viewModel::deleteDebt
                 )
@@ -361,11 +364,12 @@ fun DebtManagerApp(
                 showDebtFormSheet = false
                 editingDebt = null
             },
-            onSave = { existingId, creditorName, category, totalAmount, paidAmount, monthlyPayment, totalInstallments, paidInstallments, interestRatePercent, paymentType, dueDateMillis, notes ->
+            onSave = { existingId, creditorName, category, principalAmount, totalAmount, paidAmount, monthlyPayment, totalInstallments, paidInstallments, interestRatePercent, paymentType, dueDateMillis, notes ->
                 viewModel.saveDebt(
                     existingId = existingId,
                     creditorName = creditorName,
                     category = category,
+                    principalAmount = principalAmount,
                     totalAmount = totalAmount,
                     paidAmount = paidAmount,
                     monthlyPayment = monthlyPayment,
@@ -399,6 +403,18 @@ fun DebtManagerApp(
                 viewModel.recordPayment(debtId = debtId, amount = amount, note = note)
                 showPaymentSheet = false
                 paymentPreselectedDebtId = null
+            }
+        )
+    }
+
+    reverseTargetDebt?.let { targetDebt ->
+        ReversePaymentBottomSheet(
+            debt = targetDebt,
+            currencySymbol = uiState.planSettings.currencySymbol,
+            onDismiss = { reverseTargetDebt = null },
+            onConfirmReverse = { debtId, amount ->
+                viewModel.reversePayment(debtId = debtId, amount = amount)
+                reverseTargetDebt = null
             }
         )
     }

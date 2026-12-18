@@ -219,13 +219,18 @@ fun DebtItemCard(
         else -> debt.categoryEnum.displayName
     }
 
-    val subtitleText = when {
+    val baseSubtitle = when {
         debt.isSettled -> "Fully paid off"
         debt.totalInstallments > 0 && debt.remainingInstallments > 0 ->
             "(${debt.remainingInstallments} Installments Left)"
         debt.paymentTypeEnum == PaymentType.MONTHLY && debt.monthlyPayment > 0.0 ->
             "Due: ${FormatUtils.formatDate(debt.dueDateMillis)}"
         else -> "Due: ${FormatUtils.formatDate(debt.dueDateMillis)}"
+    }
+    val subtitleText = if (!debt.isSettled && kotlin.math.abs(debt.receivedAmount - debt.totalAmount) > 0.005) {
+        "$baseSubtitle • Received: ${FormatUtils.formatCurrency(debt.receivedAmount, currencySymbol)}"
+    } else {
+        baseSubtitle
     }
 
     Surface(

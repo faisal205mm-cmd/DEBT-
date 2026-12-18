@@ -51,4 +51,22 @@ class ExampleUnitTest {
         assertEquals("", settings.geminiApiKey)
         assertEquals("৳", settings.currencySymbol)
     }
+
+    @Test
+    fun `debt entity distinguishes received principal from total payable amount`() {
+        val debt = DebtEntity(
+            creditorName = "Brack",
+            category = DebtCategory.NGO.name,
+            principalAmount = 500_000.0,
+            totalAmount = 564_000.0,
+            paidAmount = 47_000.0,
+            dueDateMillis = 1_800_000_000_000L
+        )
+        assertEquals(500_000.0, debt.receivedAmount, 0.001)
+        assertEquals(564_000.0, debt.totalAmount, 0.001)
+        assertEquals(517_000.0, debt.remainingAmount, 0.001)
+
+        val legacyDebt = debt.copy(principalAmount = 0.0)
+        assertEquals(564_000.0, legacyDebt.receivedAmount, 0.001)
+    }
 }

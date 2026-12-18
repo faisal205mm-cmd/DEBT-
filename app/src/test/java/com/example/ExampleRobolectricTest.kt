@@ -1,14 +1,24 @@
 package com.example
 
 import android.content.Context
+import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import com.example.data.local.DebtCategory
+import com.example.data.local.DebtDatabase
+import com.example.data.local.DebtEntity
+import com.example.data.local.PaymentType
+import com.example.data.local.PlanPreferencesDataStore
+import com.example.data.repository.DebtRepository
 import com.example.ui.viewmodel.ChatHistoryTurn
 import com.example.ui.viewmodel.buildDirectGeminiRequestJson
 import com.example.ui.viewmodel.extractNonThoughtText
 import com.google.firebase.FirebaseApp
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -67,5 +77,50 @@ class ExampleRobolectricTest {
             """.trimIndent()
         )
         assertEquals("আপনার প্রথম পদক্ষেপ হলো ", extractNonThoughtText(sseJson))
+    }
+
+    @Test
+    fun `recordPayment and reversePayment update debt balance without payment history`() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, DebtDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val dao = db.debtDao()
+            val prefs = PlanPreferencesDataStore(context)
+            val repo = DebtRepository(db, dao, prefs)
+
+            val initialDue = 1_750_000_000_000L
+            val debtId = repo.addOrUpdateDebt(
+                DebtEntity(
+                    creditorName = "Brack",
+                    category = DebtCategory.NGO.name,
+                    totalAmount = 500_000.0,
+                    paidAmount = 376_000.0,
+                    monthlyPayment = 47_000.0,
+                    totalInstallments = 11,
+                    paidInstallments = 8,
+                    paymentType = PaymentType.MONTHLY.name,
+                    dueDateMillis = initialDue
+                )
+            )
+
+            repo.recordPayment(debtId = debtId, amount = 47_000.0)
+            val afterPay = dao.getDebtById(debtId)!!
+            assertEquals(423_000.0, afterPay.paidAmount, 0.001)
+            assertEquals(77_000.0, afterPay.remainingAmount, 0.001)
+            assertEquals(9, afterPay.paidInstallments)
+            assertTrue(repo.payments.first().isEmpty())
+
+            repo.reversePayment(debtId = debtId, amount = 47_000.0)
+            val afterReverse = dao.getDebtById(debtId)!!
+            assertEquals(376_000.0, afterReverse.paidAmount, 0.001)
+            assertEquals(124_000.0, afterReverse.remainingAmount, 0.001)
+            assertEquals(8, afterReverse.paidInstallments)
+            assertEquals(initialDue, afterReverse.dueDateMillis)
+            assertTrue(repo.payments.first().isEmpty())
+        } finally {
+            db.close()
+        }
     }
 }

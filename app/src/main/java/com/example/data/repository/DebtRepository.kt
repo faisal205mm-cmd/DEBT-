@@ -5,10 +5,12 @@ import com.example.data.local.DebtDao
 import com.example.data.local.DebtDatabase
 import com.example.data.local.DebtEntity
 import com.example.data.local.PaymentEntity
+import com.example.data.local.PaymentType
 import com.example.data.local.PlanPreferencesDataStore
 import com.example.data.local.PlanSettings
 import com.example.data.local.ReminderEntity
 import com.example.data.local.RepaymentStrategy
+import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.Flow
 
 class DebtRepository(
@@ -57,8 +59,8 @@ class DebtRepository(
             } else {
                 debt.paidInstallments
             }
-            val nextDueMillis = if (debt.totalAmount - newPaid > 0.005 && debt.paymentTypeEnum != com.example.data.local.PaymentType.ONE_TIME) {
-                advanceOneMonth(debt.dueDateMillis)
+            val nextDueMillis = if (debt.totalAmount - newPaid > 0.005 && debt.paymentTypeEnum != PaymentType.ONE_TIME) {
+                shiftMonths(debt.dueDateMillis, 1)
             } else {
                 debt.dueDateMillis
             }
@@ -70,13 +72,43 @@ class DebtRepository(
                     dueDateMillis = nextDueMillis
                 )
             )
-            dao.insertPayment(
-                PaymentEntity(
-                    debtId = debt.id,
-                    creditorName = debt.creditorName,
-                    amount = appliedAmount,
-                    paidAtMillis = paidAtMillis,
-                    note = note.trim()
+        }
+    }
+
+    suspend fun reversePayment(debtId: Long, amount: Double) {
+        if (amount <= 0.0) return
+        database.withTransaction {
+            val debt = dao.getDebtById(debtId) ?: return@withTransaction
+            val reversedAmount = amount.coerceAtMost(debt.paidAmount)
+            if (reversedAmount <= 0.0) return@withTransaction
+
+            val rawNewPaid = (debt.paidAmount - reversedAmount).coerceAtLeast(0.0)
+            val newPaid = if (rawNewPaid < 0.005) 0.0 else rawNewPaid
+
+            val newPaidInstallments = if (debt.totalInstallments > 0 && debt.paidInstallments > 0) {
+                if (newPaid <= 0.0) {
+                    0
+                } else if (debt.monthlyPayment > 0.0) {
+                    val steps = (reversedAmount / debt.monthlyPayment).roundToInt().coerceAtLeast(1)
+                    (debt.paidInstallments - steps).coerceIn(0, debt.totalInstallments)
+                } else {
+                    (debt.paidInstallments - 1).coerceIn(0, debt.totalInstallments)
+                }
+            } else {
+                debt.paidInstallments
+            }
+
+            val prevDueMillis = if (debt.totalAmount - debt.paidAmount > 0.005 && debt.paymentTypeEnum != PaymentType.ONE_TIME) {
+                shiftMonths(debt.dueDateMillis, -1)
+            } else {
+                debt.dueDateMillis
+            }
+
+            dao.updateDebt(
+                debt.copy(
+                    paidAmount = newPaid,
+                    paidInstallments = newPaidInstallments,
+                    dueDateMillis = prevDueMillis
                 )
             )
         }
@@ -105,10 +137,10 @@ class DebtRepository(
         prefs.clearAll()
     }
 
-    private fun advanceOneMonth(baseMillis: Long): Long {
+    private fun shiftMonths(baseMillis: Long, deltaMonths: Int): Long {
         val cal = java.util.Calendar.getInstance()
         cal.timeInMillis = if (baseMillis > 0L) baseMillis else System.currentTimeMillis()
-        cal.add(java.util.Calendar.MONTH, 1)
+        cal.add(java.util.Calendar.MONTH, deltaMonths)
         return cal.timeInMillis
     }
 }

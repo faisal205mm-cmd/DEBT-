@@ -27,6 +27,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.Calculate
 import androidx.compose.material.icons.rounded.CalendarMonth
@@ -74,7 +75,6 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.local.DebtCategory
 import com.example.data.local.DebtEntity
-import com.example.data.local.PaymentEntity
 import com.example.data.local.RepaymentStrategy
 import com.example.ui.components.DonutProgressRing
 import com.example.ui.components.EmptyStateCard
@@ -140,11 +140,11 @@ fun SubScreenTopBar(
 @Composable
 fun DebtDetailScreen(
     debt: DebtEntity?,
-    payments: List<PaymentEntity>,
     currencySymbol: String,
     onBack: () -> Unit,
     onEdit: (DebtEntity) -> Unit,
     onMakePayment: (DebtEntity) -> Unit,
+    onReversePayment: (DebtEntity) -> Unit,
     onDelete: (Long) -> Unit
 ) {
     BackHandler(onBack = onBack)
@@ -232,6 +232,19 @@ fun DebtDetailScreen(
                             Spacer(modifier = Modifier.height(14.dp))
 
                             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                DetailMetaPill(
+                                    "Received",
+                                    FormatUtils.formatCurrency(debt.receivedAmount, currencySymbol),
+                                    Modifier.weight(1f)
+                                )
+                                DetailMetaPill(
+                                    "Total to Pay",
+                                    FormatUtils.formatCurrency(debt.totalAmount, currencySymbol),
+                                    Modifier.weight(1f)
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                 DetailMetaPill("Schedule", debt.paymentTypeEnum.displayName, Modifier.weight(1f))
                                 DetailMetaPill("Due Date", FormatUtils.formatDate(debt.dueDateMillis), Modifier.weight(1f))
                             }
@@ -275,21 +288,33 @@ fun DebtDetailScreen(
                     }
                 }
 
-                item {
-                    Text("Payment History", style = MaterialTheme.typography.titleMedium, color = InkBlack)
-                }
-
-                if (payments.isEmpty()) {
+                if (debt.paidAmount > 0.005) {
                     item {
-                        EmptyStateCard(
-                            icon = Icons.Rounded.Payments,
-                            title = "No payments logged yet",
-                            body = "Record a payment above to track progress on this debt."
-                        )
-                    }
-                } else {
-                    items(payments, key = { it.id }) { payment ->
-                        PaymentHistoryRow(payment = payment, currencySymbol = currencySymbol)
+                        OutlinedButton(
+                            onClick = { onReversePayment(debt) },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(52.dp)
+                                .testTag("debt_detail_reverse_button"),
+                            shape = RoundedCornerShape(16.dp),
+                            border = BorderStroke(1.5.dp, DeepPink),
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = PureWhite,
+                                contentColor = DeepPink
+                            )
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.Undo,
+                                contentDescription = null,
+                                tint = DeepPink
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "Reverse Payment",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = DeepPink
+                            )
+                        }
                     }
                 }
             }
@@ -301,7 +326,7 @@ fun DebtDetailScreen(
             onDismissRequest = { showDeleteConfirm = false },
             containerColor = PureWhite,
             title = { Text("Delete Debt?", color = InkBlack) },
-            text = { Text("Remove ${debt.creditorName} and its payment history?", color = InkMuted) },
+            text = { Text("Remove ${debt.creditorName}?", color = InkMuted) },
             confirmButton = {
                 Button(
                     onClick = {
@@ -334,45 +359,6 @@ private fun DetailMetaPill(label: String, value: String, modifier: Modifier = Mo
         Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
             Text(label, style = MaterialTheme.typography.labelSmall, color = InkMuted)
             Text(value, style = MaterialTheme.typography.labelLarge, color = InkBlack)
-        }
-    }
-}
-
-@Composable
-fun PaymentHistoryRow(payment: PaymentEntity, currencySymbol: String) {
-    Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = PureWhite,
-        border = BorderStroke(1.dp, PinkBorderSubtle),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(36.dp)
-                    .clip(CircleShape)
-                    .background(PinkTintContainer),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = DeepPink, modifier = Modifier.size(18.dp))
-            }
-            Spacer(modifier = Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(payment.creditorName, style = MaterialTheme.typography.titleSmall, color = InkBlack)
-                Text(
-                    text = FormatUtils.formatDate(payment.paidAtMillis) + if (payment.note.isNotBlank()) " • ${payment.note}" else "",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = InkMuted
-                )
-            }
-            Text(
-                text = FormatUtils.formatCurrency(payment.amount, currencySymbol),
-                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                color = DeepPink
-            )
         }
     }
 }
@@ -434,7 +420,7 @@ fun ProgressReportScreen(
                     EmptyStateCard(
                         icon = Icons.Rounded.BarChart,
                         title = "No debt data yet",
-                        body = "Add debts and log payments to see category analytics."
+                        body = "Add debts and make payments to see category analytics."
                     )
                 }
             } else {
@@ -472,24 +458,6 @@ fun ProgressReportScreen(
                             }
                         }
                     }
-                }
-            }
-
-            item {
-                Text("Recent Payments (${uiState.payments.size})", style = MaterialTheme.typography.titleMedium, color = InkBlack)
-            }
-
-            if (uiState.payments.isEmpty()) {
-                item {
-                    EmptyStateCard(
-                        icon = Icons.Rounded.Payments,
-                        title = "No payment history",
-                        body = "Logged payments will appear here chronologically."
-                    )
-                }
-            } else {
-                items(uiState.payments, key = { it.id }) { payment ->
-                    PaymentHistoryRow(payment = payment, currencySymbol = currency)
                 }
             }
         }

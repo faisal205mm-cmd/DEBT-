@@ -408,8 +408,9 @@ class AiPlanChatViewModel : ViewModel() {
                 }
                 sb.appendLine(
                     "${index + 1}. ${d.creditorName} | Category: ${d.categoryEnum.displayName} | Status: $status | " +
-                        "Total: ${FormatUtils.formatCurrency(d.totalAmount, currency)} | " +
-                        "Paid: ${FormatUtils.formatCurrency(d.paidAmount, currency)} | " +
+                        "Principal Received: ${FormatUtils.formatCurrency(d.receivedAmount, currency)} | " +
+                        "Total Payable: ${FormatUtils.formatCurrency(d.totalAmount, currency)} | " +
+                        "Paid So Far: ${FormatUtils.formatCurrency(d.paidAmount, currency)} | " +
                         "Remaining: ${FormatUtils.formatCurrency(d.remainingAmount, currency)} | " +
                         "Schedule: ${d.paymentTypeEnum.displayName} | " +
                         "Monthly/Installment: ${FormatUtils.formatCurrency(d.monthlyPayment, currency)} | " +

@@ -105,6 +105,7 @@ fun OverviewScreen(
                 HeroDebtCard(
                     remainingDebt = uiState.remainingDebt,
                     totalOriginalDebt = uiState.totalOriginalDebt,
+                    totalReceivedDebt = uiState.totalReceivedDebt,
                     riskLabel = uiState.riskLabel,
                     currency = currency,
                     hasOverdue = uiState.overdueCount > 0
@@ -300,6 +301,7 @@ fun OverviewScreen(
 private fun HeroDebtCard(
     remainingDebt: Double,
     totalOriginalDebt: Double,
+    totalReceivedDebt: Double,
     riskLabel: String,
     currency: String,
     hasOverdue: Boolean
@@ -338,10 +340,18 @@ private fun HeroDebtCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    if (totalOriginalDebt > remainingDebt) {
+                    if (totalReceivedDebt > 0.0 && kotlin.math.abs(totalReceivedDebt - totalOriginalDebt) > 0.005) {
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "Original: ${FormatUtils.formatCurrency(totalOriginalDebt, currency)}",
+                            text = "Received: ${FormatUtils.formatCurrency(totalReceivedDebt, currency)}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = PureWhite.copy(alpha = 0.86f)
+                        )
+                    }
+                    if (totalOriginalDebt > remainingDebt) {
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = "Total to Pay: ${FormatUtils.formatCurrency(totalOriginalDebt, currency)}",
                             style = MaterialTheme.typography.bodySmall,
                             color = PureWhite.copy(alpha = 0.82f)
                         )

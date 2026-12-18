@@ -95,6 +95,7 @@ fun DebtFormBottomSheet(
         existingId: Long,
         creditorName: String,
         category: DebtCategory,
+        principalAmount: Double,
         totalAmount: Double,
         paidAmount: Double,
         monthlyPayment: Double,
@@ -110,11 +111,23 @@ fun DebtFormBottomSheet(
     var creditorName by remember { mutableStateOf(existingDebt?.creditorName ?: "") }
     var category by remember { mutableStateOf(existingDebt?.categoryEnum ?: DebtCategory.PERSONAL) }
     var paymentType by remember { mutableStateOf(existingDebt?.paymentTypeEnum ?: PaymentType.ONE_TIME) }
-    var totalAmountText by remember {
-        mutableStateOf(if (existingDebt != null) existingDebt.totalAmount.toLong().toString() else "")
+    var receivedAmountText by remember {
+        mutableStateOf(
+            if (existingDebt != null && existingDebt.receivedAmount > 0.0) {
+                formatEditableAmount(existingDebt.receivedAmount)
+            } else {
+                ""
+            }
+        )
     }
-    var paidAmountText by remember {
-        mutableStateOf(if (existingDebt != null && existingDebt.paidAmount > 0.0) existingDebt.paidAmount.toLong().toString() else "")
+    var totalToPayText by remember {
+        mutableStateOf(
+            if (existingDebt != null && existingDebt.totalAmount > 0.0) {
+                formatEditableAmount(existingDebt.totalAmount)
+            } else {
+                ""
+            }
+        )
     }
     var monthlyPaymentText by remember {
         mutableStateOf(if (existingDebt != null && existingDebt.monthlyPayment > 0.0) existingDebt.monthlyPayment.toLong().toString() else "")
@@ -196,21 +209,39 @@ fun DebtFormBottomSheet(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 PinkOutlinedField(
-                    value = totalAmountText,
-                    onValueChange = { totalAmountText = it; errorMessage = null },
-                    label = "Total ($currencySymbol) *",
+                    value = receivedAmountText,
+                    onValueChange = { receivedAmountText = it; errorMessage = null },
+                    label = "Received ($currencySymbol) *",
+                    placeholder = "Principal",
                     keyboardType = KeyboardType.Decimal,
                     modifier = Modifier.weight(1f),
                     testTag = "debt_form_total_input"
                 )
                 PinkOutlinedField(
-                    value = paidAmountText,
-                    onValueChange = { paidAmountText = it; errorMessage = null },
+                    value = totalToPayText,
+                    onValueChange = { totalToPayText = it; errorMessage = null },
                     label = "Paid ($currencySymbol)",
+                    placeholder = "Total to pay",
                     keyboardType = KeyboardType.Decimal,
                     modifier = Modifier.weight(1f),
                     testTag = "debt_form_paid_input"
                 )
+            }
+
+            if (existingDebt != null && existingDebt.paidAmount > 0.0) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = SoftPinkSurface,
+                    border = BorderStroke(1.dp, PinkBorderSubtle),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "Already Paid: ${FormatUtils.formatCurrency(existingDebt.paidAmount, currencySymbol)} • Remaining: ${FormatUtils.formatCurrency(existingDebt.remainingAmount, currencySymbol)}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = DeepPink,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                    )
+                }
             }
 
             Text(
@@ -330,26 +361,32 @@ fun DebtFormBottomSheet(
 
             Button(
                 onClick = {
-                    val parsedTotal = totalAmountText.toDoubleOrNull()
-                    val parsedPaid = paidAmountText.toDoubleOrNull() ?: 0.0
+                    val parsedReceived = receivedAmountText.toDoubleOrNull()
+                    val parsedTotalToPay = if (totalToPayText.isBlank()) {
+                        parsedReceived
+                    } else {
+                        totalToPayText.toDoubleOrNull()
+                    }
                     if (creditorName.isBlank()) {
                         errorMessage = "Please enter the creditor or lender name."
                         return@Button
                     }
-                    if (parsedTotal == null || parsedTotal <= 0.0) {
-                        errorMessage = "Please enter a valid total debt amount greater than 0."
+                    if (parsedReceived == null || parsedReceived <= 0.0) {
+                        errorMessage = "Please enter a valid received amount greater than 0."
                         return@Button
                     }
-                    if (parsedPaid < 0.0 || parsedPaid > parsedTotal) {
-                        errorMessage = "Paid amount must be between 0 and the total debt amount."
+                    if (parsedTotalToPay == null || parsedTotalToPay <= 0.0) {
+                        errorMessage = "Please enter a valid total amount to pay greater than 0."
                         return@Button
                     }
+                    val preservedPaid = (existingDebt?.paidAmount ?: 0.0).coerceIn(0.0, parsedTotalToPay)
                     onSave(
                         existingDebt?.id ?: 0L,
                         creditorName,
                         category,
-                        parsedTotal,
-                        parsedPaid,
+                        parsedReceived,
+                        parsedTotalToPay,
+                        preservedPaid,
                         monthlyPaymentText.toDoubleOrNull() ?: 0.0,
                         totalInstallmentsText.toIntOrNull() ?: 0,
                         paidInstallmentsText.toIntOrNull() ?: 0,
@@ -414,7 +451,6 @@ fun MakePaymentBottomSheet(
             } ?: ""
         )
     }
-    var note by remember { mutableStateOf("") }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
     ModalBottomSheet(
@@ -521,13 +557,6 @@ fun MakePaymentBottomSheet(
                     testTag = "payment_amount_input"
                 )
 
-                PinkOutlinedField(
-                    value = note,
-                    onValueChange = { note = it },
-                    label = "Note (optional)",
-                    testTag = "payment_note_input"
-                )
-
                 if (errorMessage != null) {
                     Text(text = errorMessage!!, style = MaterialTheme.typography.bodySmall, color = DeepPink)
                 }
@@ -544,7 +573,7 @@ fun MakePaymentBottomSheet(
                             errorMessage = "Enter a valid payment amount greater than 0."
                             return@Button
                         }
-                        onConfirmPayment(target.id, parsedAmount, note)
+                        onConfirmPayment(target.id, parsedAmount, "")
                     },
                     modifier = Modifier
                         .fillMaxWidth()
@@ -554,10 +583,158 @@ fun MakePaymentBottomSheet(
                     colors = ButtonDefaults.buttonColors(containerColor = DeepPink, contentColor = PureWhite)
                 ) {
                     Text(
-                        text = "Record Payment",
+                        text = "Confirm Payment",
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
                     )
                 }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun ReversePaymentBottomSheet(
+    debt: DebtEntity,
+    currencySymbol: String,
+    onDismiss: () -> Unit,
+    onConfirmReverse: (debtId: Long, amount: Double) -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var amountText by remember(debt.id, debt.paidAmount) {
+        val suggested = if (debt.monthlyPayment > 0.0) {
+            debt.monthlyPayment.coerceAtMost(debt.paidAmount)
+        } else {
+            debt.paidAmount
+        }
+        mutableStateOf(suggested.roundToLong().toString())
+    }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = PureWhite
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Reverse Payment",
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = InkBlack
+                )
+                IconButton(onClick = onDismiss) {
+                    Icon(Icons.Rounded.Close, contentDescription = "Close", tint = DeepPink)
+                }
+            }
+
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = SoftPinkSurface,
+                border = BorderStroke(1.dp, PinkBorderSubtle),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column {
+                        Text(
+                            text = debt.creditorName,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = InkBlack
+                        )
+                        Text(
+                            text = "Paid So Far: ${FormatUtils.formatCurrency(debt.paidAmount, currencySymbol)}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = DeepPink
+                        )
+                    }
+                    Text(
+                        text = "Remaining: ${FormatUtils.formatCurrency(debt.remainingAmount, currencySymbol)}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = InkMuted
+                    )
+                }
+            }
+
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (debt.monthlyPayment > 0.0) {
+                    val installment = debt.monthlyPayment.coerceAtMost(debt.paidAmount)
+                    DeepPinkOptionChip(
+                        label = "Installment (${FormatUtils.formatCurrency(installment, currencySymbol)})",
+                        selected = false,
+                        onClick = {
+                            amountText = installment.roundToLong().toString()
+                            errorMessage = null
+                        },
+                        testTag = "reverse_quick_installment"
+                    )
+                }
+                DeepPinkOptionChip(
+                    label = "Full Paid (${FormatUtils.formatCurrency(debt.paidAmount, currencySymbol)})",
+                    selected = false,
+                    onClick = {
+                        amountText = debt.paidAmount.roundToLong().toString()
+                        errorMessage = null
+                    },
+                    testTag = "reverse_quick_full"
+                )
+            }
+
+            PinkOutlinedField(
+                value = amountText,
+                onValueChange = { amountText = it; errorMessage = null },
+                label = "Reverse Amount ($currencySymbol)",
+                keyboardType = KeyboardType.Decimal,
+                testTag = "reverse_amount_input"
+            )
+
+            if (errorMessage != null) {
+                Text(text = errorMessage!!, style = MaterialTheme.typography.bodySmall, color = DeepPink)
+            }
+
+            Button(
+                onClick = {
+                    val parsedAmount = amountText.toDoubleOrNull()
+                    if (parsedAmount == null || parsedAmount <= 0.0) {
+                        errorMessage = "Enter a valid reverse amount greater than 0."
+                        return@Button
+                    }
+                    if (parsedAmount > debt.paidAmount + 0.005) {
+                        errorMessage = "Reverse amount cannot exceed paid amount (${FormatUtils.formatCurrency(debt.paidAmount, currencySymbol)})."
+                        return@Button
+                    }
+                    onConfirmReverse(debt.id, parsedAmount)
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(52.dp)
+                    .testTag("reverse_confirm_button"),
+                shape = RoundedCornerShape(16.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = DeepPink, contentColor = PureWhite)
+            ) {
+                Text(
+                    text = "Confirm Reverse",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                )
             }
         }
     }
@@ -1000,6 +1177,7 @@ fun PinkOutlinedField(
     onValueChange: (String) -> Unit,
     label: String,
     modifier: Modifier = Modifier,
+    placeholder: String = "",
     keyboardType: KeyboardType = KeyboardType.Text,
     testTag: String = ""
 ) {
@@ -1007,6 +1185,11 @@ fun PinkOutlinedField(
         value = value,
         onValueChange = onValueChange,
         label = { Text(label) },
+        placeholder = if (placeholder.isNotEmpty()) {
+            { Text(placeholder, color = InkMuted) }
+        } else {
+            null
+        },
         singleLine = true,
         keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
         shape = RoundedCornerShape(14.dp),
@@ -1024,6 +1207,9 @@ fun PinkOutlinedField(
             .then(if (testTag.isNotEmpty()) Modifier.testTag(testTag) else Modifier)
     )
 }
+
+private fun formatEditableAmount(value: Double): String =
+    if (value % 1.0 == 0.0) value.toLong().toString() else value.toString()
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
