@@ -12,11 +12,14 @@ import com.example.data.repository.DebtRepository
 import com.example.ui.viewmodel.ChatHistoryTurn
 import com.example.ui.viewmodel.buildDirectGeminiRequestJson
 import com.example.ui.viewmodel.extractNonThoughtText
+import com.example.ui.viewmodel.isTimeoutException
 import com.google.firebase.FirebaseApp
+import java.net.SocketTimeoutException
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -122,5 +125,13 @@ class ExampleRobolectricTest {
         } finally {
             db.close()
         }
+    }
+
+    @Test
+    fun `isTimeoutException detects SocketTimeoutException and wrapped timeout messages`() {
+        assertTrue(isTimeoutException(SocketTimeoutException("timeout")))
+        assertTrue(isTimeoutException(RuntimeException("upstream", SocketTimeoutException())))
+        assertTrue(isTimeoutException(IllegalStateException("Request deadline exceeded")))
+        assertFalse(isTimeoutException(IllegalArgumentException("API key not valid")))
     }
 }

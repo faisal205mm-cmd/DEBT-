@@ -54,8 +54,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.ui.modals.DeepPinkOptionChip
@@ -74,8 +78,8 @@ import com.example.ui.viewmodel.DebtDashboardUiState
 val DEFAULT_AI_QUICK_PROMPTS = listOf(
     "আমার সব ঋণ দেখে এখন কী করা উচিত?",
     "কোন ঋণ আগে শোধ করলে ভালো হবে?",
-    "মাসে কত টাকা জমালে দ্রুত ঋণমুক্ত হব?",
-    "ওভারডিউ ঋণ সামলানোর উপায় বলো"
+    "Avalanche নাকি Snowball—কোনটা সেরা?",
+    "দ্রুত ঋণমুক্ত হওয়ার মাসিক প্ল্যান দাও"
 )
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -470,13 +474,69 @@ private fun ChatBubble(message: ChatMessage) {
             border = if (message.isUser) null else BorderStroke(1.dp, PinkBorderSubtle),
             modifier = Modifier.widthIn(max = 310.dp)
         ) {
-            Text(
-                text = message.text,
-                style = MaterialTheme.typography.bodyMedium,
-                color = if (message.isUser) PureWhite else InkBlack,
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
-            )
+            if (message.isUser) {
+                Text(
+                    text = message.text,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = PureWhite,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                )
+            } else {
+                Text(
+                    text = formatAiBubbleText(message.text),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = InkBlack,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                )
+            }
         }
+    }
+}
+
+private fun formatAiBubbleText(raw: String): AnnotatedString = buildAnnotatedString {
+    val lines = raw.replace("\r\n", "\n").lines()
+    lines.forEachIndexed { index, originalLine ->
+        val trimmed = originalLine.trimStart()
+        val isHeading = trimmed.startsWith("###") || trimmed.startsWith("## ")
+        val cleanLine = when {
+            trimmed.startsWith("###") -> trimmed.removePrefix("###").trim()
+            trimmed.startsWith("## ") -> trimmed.removePrefix("## ").trim()
+            trimmed.startsWith("* ") -> "• " + trimmed.removePrefix("* ").trimStart()
+            trimmed.startsWith("- ") -> "• " + trimmed.removePrefix("- ").trimStart()
+            trimmed == "---" -> ""
+            else -> originalLine
+        }
+        if (isHeading && cleanLine.isNotEmpty()) {
+            withStyle(SpanStyle(fontWeight = FontWeight.Bold)) {
+                appendInlineBold(cleanLine.replace("**", ""))
+            }
+        } else {
+            appendInlineBold(cleanLine)
+        }
+        if (index < lines.lastIndex) append('\n')
+    }
+}
+
+private fun AnnotatedString.Builder.appendInlineBold(line: String) {
+    var cursor = 0
+    while (cursor < line.length) {
+        val start = line.indexOf("**", startIndex = cursor)
+        if (start == -1) {
+            append(line.substring(cursor))
+            break
+        }
+        val end = line.indexOf("**", startIndex = start + 2)
+        if (end == -1) {
+            append(line.substring(cursor))
+            break
+        }
+        if (start > cursor) {
+            append(line.substring(cursor, start))
+        }
+        withStyle(SpanStyle(fontWeight = FontWeight.Bold)) {
+            append(line.substring(start + 2, end))
+        }
+        cursor = end + 2
     }
 }
 
@@ -518,7 +578,7 @@ private fun AiLoadingBubble() {
                 )
                 Spacer(modifier = Modifier.width(10.dp))
                 Text(
-                    text = "আপনার ঋণ বিশ্লেষণ করছে...",
+                    text = "উত্তর তৈরি হচ্ছে...",
                     style = MaterialTheme.typography.bodySmall,
                     color = InkMuted
                 )

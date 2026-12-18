@@ -17,8 +17,10 @@ import com.google.firebase.ai.type.generationConfig
 import com.google.firebase.ai.type.thinkingConfig
 import java.io.BufferedReader
 import java.io.InputStreamReader
-import java.io.OutputStreamWriter
+import java.io.InterruptedIOException
+import java.io.OutputStream
 import java.net.HttpURLConnection
+import java.net.SocketTimeoutException
 import java.net.URL
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -36,10 +38,13 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 private const val TAG = "AiPlanChatVM"
-private const val PRIMARY_TIMEOUT_MS = 25_000L
-private const val FALLBACK_TIMEOUT_MS = 35_000L
-private const val PRIMARY_MODEL_ID = "gemini-3.5-flash"
-private const val FALLBACK_MODEL_ID = "gemini-3.5-flash-lite"
+private const val PRIMARY_TIMEOUT_MS = 12_000L
+private const val FALLBACK_UNARY_TIMEOUT_MS = 15_000L
+private const val FALLBACK_TIMEOUT_MS = 20_000L
+private const val PRIMARY_MODEL_ID = "gemini-3.5-flash-lite"
+private const val FALLBACK_MODEL_ID = "gemini-3.5-flash"
+private const val MAX_OUTPUT_TOKENS = 1024
+private const val MAX_HISTORY_TURNS = 8
 
 private val TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:429|503|504)\\b")
 private val NON_TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:400|401|403)\\b")
@@ -82,13 +87,17 @@ internal class DirectGeminiApiException(
 class AiPlanChatViewModel : ViewModel() {
 
     private val systemPromptText: String = """
-        You are an expert, practical, and empathetic personal debt management advisor inside the "My Debt Manager" Android app.
+        You are an expert, fast, practical personal debt & repayment strategy advisor inside "My Debt Manager".
+        Capabilities — help with ANYTHING related to debt & strategy:
+        - Debt payoff strategies: Avalanche (highest APR first), Snowball (smallest balance first), Hybrid/cashflow prioritization, extra-payment impact, and payoff timeline estimates.
+        - Loan & creditor guidance: Bank loans, NGO/microfinance installments, credit cards, supplier credit, personal loans, overdue handling, fee avoidance, and restructuring/negotiation tips.
+        - Budgeting & planning: Monthly/daily savings targets, splitting income between living expenses, emergency buffer, and debt payoff, and staying debt-free.
         Rules:
-        1. Always base your advice strictly on the user's actual debt records, payment history, and repayment plan provided in each prompt. Never invent or assume fake debts.
-        2. If the user currently has 0 debts recorded, clearly let them know no debts are added yet and guide them step-by-step on what to add (creditor, total amount, due date, interest rate, monthly target) so you can build an exact action plan.
-        3. Give clear, actionable recommendations: which debt to prioritize first (highlighting overdue items and Avalanche vs Snowball trade-offs), realistic monthly/daily savings targets, installment management, and practical steps to stay debt-free.
-        4. Language: Respond in clear, natural Bengali (বাংলা) by default (especially when the user writes in Bengali or Banglish), unless the user explicitly asks or writes purely in English.
-        5. Keep formatting clean and mobile-friendly using short bullet points and exact currency amounts from the user's data.
+        1. Always base calculations on the user's live debt snapshot provided in the message. Never invent fake user debts.
+        2. Even if the user has 0 debts recorded, still directly answer their general debt, strategy, or financial question completely; only mention in 1 brief line that they can add debts in the Debts tab for personalized math.
+        3. Be concise, crisp, and mobile-friendly: start with the direct answer, then 3-5 short bullet points using "•" with exact currency numbers. Avoid long essays or filler.
+        4. Output clean plain text (avoid markdown syntax like "**", "###", or "---").
+        5. Respond in clear, natural Bengali (বাংলা) by default, or English if the user asks purely in English.
     """.trimIndent()
 
     private val systemPromptContent: Content = content {
@@ -99,6 +108,7 @@ class AiPlanChatViewModel : ViewModel() {
         Firebase.ai.generativeModel(
             modelName = modelName,
             generationConfig = generationConfig {
+                maxOutputTokens = MAX_OUTPUT_TOKENS
                 thinkingConfig = thinkingConfig {
                     thinkingLevel = level
                 }
@@ -107,12 +117,12 @@ class AiPlanChatViewModel : ViewModel() {
         )
 
     private val primaryModel by lazy {
-        // Use LOW thinking on gemini-3.5-flash to keep response latency fast with gemini-3.5-flash-lite fallback.
-        createModel(modelName = PRIMARY_MODEL_ID, level = ThinkingLevel.LOW)
+        // gemini-3.5-flash-lite with MINIMAL thinking delivers near-instant streaming responses.
+        createModel(modelName = PRIMARY_MODEL_ID, level = ThinkingLevel.MINIMAL)
     }
 
     private val fallbackModel by lazy {
-        createModel(modelName = FALLBACK_MODEL_ID, level = ThinkingLevel.MINIMAL)
+        createModel(modelName = FALLBACK_MODEL_ID, level = ThinkingLevel.LOW)
     }
 
     private val conversationHistory = mutableListOf<ChatHistoryTurn>()
@@ -153,7 +163,7 @@ class AiPlanChatViewModel : ViewModel() {
 
     private fun executePrompt(userQuestion: String, dashboardState: DebtDashboardUiState) {
         val contextualPrompt = buildContextualPrompt(userQuestion, dashboardState)
-        val historySnapshot = conversationHistory.toList()
+        val historySnapshot = conversationHistory.takeLast(MAX_HISTORY_TURNS)
         val userApiKey = dashboardState.planSettings.geminiApiKey.trim()
 
         viewModelScope.launch {
@@ -184,8 +194,12 @@ class AiPlanChatViewModel : ViewModel() {
                 }
 
                 if (replyText.isNotBlank()) {
-                    conversationHistory.add(ChatHistoryTurn(isUser = true, text = contextualPrompt))
-                    conversationHistory.add(ChatHistoryTurn(isUser = false, text = replyText))
+                    conversationHistory.add(ChatHistoryTurn(isUser = true, text = userQuestion))
+                    conversationHistory.add(ChatHistoryTurn(isUser = false, text = replyText.trim()))
+                    if (conversationHistory.size > MAX_HISTORY_TURNS * 2) {
+                        val overflow = conversationHistory.size - MAX_HISTORY_TURNS * 2
+                        repeat(overflow) { conversationHistory.removeAt(0) }
+                    }
                     _messages.value = _messages.value + ChatMessage(
                         id = nextMessageId++,
                         isUser = false,
@@ -201,7 +215,7 @@ class AiPlanChatViewModel : ViewModel() {
             } catch (e: TimeoutCancellationException) {
                 Log.e(TAG, "Chat generation timed out after fallback attempt", e)
                 _chatState.value = AiChatUiState.Error(
-                    message = "সময় বেশি লেগেছে (Timeout)। অনুগ্রহ করে আবার চেষ্টা করুন।",
+                    message = "সময় বেশি লেগেছে (Timeout)। ইন্টারনেট সংযোগ যাচাই করে আবার চেষ্টা করুন।",
                     failedPrompt = userQuestion
                 )
             } catch (e: CancellationException) {
@@ -218,12 +232,15 @@ class AiPlanChatViewModel : ViewModel() {
                     failedPrompt = userQuestion
                 )
             } catch (e: Exception) {
-                Log.e(TAG, "Firebase AI chat failed", e)
+                Log.e(TAG, "AI chat failed", e)
                 val rawMessage = e.localizedMessage.orEmpty()
-                val friendlyMessage = if ("Default FirebaseApp is not initialized" in rawMessage) {
-                    "Firebase কনফিগার করা নেই। Settings-এ গিয়ে আপনার নিজের Gemini API Key সেভ করে চ্যাট ব্যবহার করুন।"
-                } else {
-                    rawMessage.ifBlank { "AI রেসপন্স আনতে সমস্যা হয়েছে।" }
+                val friendlyMessage = when {
+                    isTimeoutException(e) ->
+                        "সময় বেশি লেগেছে (Timeout)। ইন্টারনেট সংযোগ যাচাই করে আবার চেষ্টা করুন।"
+                    "Default FirebaseApp is not initialized" in rawMessage ->
+                        "Firebase কনফিগার করা নেই। Settings-এ গিয়ে আপনার নিজের Gemini API Key সেভ করে চ্যাট ব্যবহার করুন।"
+                    else ->
+                        rawMessage.ifBlank { "AI রেসপন্স আনতে সমস্যা হয়েছে।" }
                 }
                 _chatState.value = AiChatUiState.Error(
                     message = friendlyMessage,
@@ -238,37 +255,78 @@ class AiPlanChatViewModel : ViewModel() {
         history: List<ChatHistoryTurn>,
         prompt: String
     ): String {
-        try {
-            return withTimeout(PRIMARY_TIMEOUT_MS) {
+        val streamFailedTransiently = try {
+            val streamed = withTimeout(PRIMARY_TIMEOUT_MS) {
                 streamDirectGemini(
                     apiKey = apiKey,
                     modelId = PRIMARY_MODEL_ID,
-                    thinkingLevel = "LOW",
+                    thinkingLevel = "MINIMAL",
                     history = history,
                     prompt = prompt
                 )
             }
+            if (streamed.isNotBlank()) return streamed
+            true
         } catch (e: TimeoutCancellationException) {
             currentCoroutineContext().ensureActive()
-            Log.w(TAG, "Direct primary model timed out after ${PRIMARY_TIMEOUT_MS}ms; falling back", e)
+            Log.w(TAG, "Direct primary SSE timed out after ${PRIMARY_TIMEOUT_MS}ms; retrying unary $PRIMARY_MODEL_ID", e)
+            true
         } catch (e: CancellationException) {
             throw e
         } catch (e: DirectGeminiApiException) {
-            val isTransient = e.statusCode in listOf(429, 500, 503, 504) ||
-                TRANSIENT_SERVER_ERROR_PHRASES.any { it in e.message.lowercase() }
-            if (!isTransient) throw e
-            Log.w(TAG, "Direct primary model hit transient error (${e.statusCode}); falling back", e)
+            if (!isTransientDirectError(e)) throw e
+            Log.w(TAG, "Direct primary SSE hit transient error (${e.statusCode}); retrying fallback", e)
+            true
+        } catch (e: Exception) {
+            if (!isTimeoutException(e)) throw e
+            Log.w(TAG, "Direct primary SSE hit socket timeout; retrying unary $PRIMARY_MODEL_ID", e)
+            true
         }
 
+        if (streamFailedTransiently) {
+            _chatState.value = AiChatUiState.Loading
+            try {
+                val unaryPrimary = withTimeout(FALLBACK_UNARY_TIMEOUT_MS) {
+                    generateDirectGeminiUnary(
+                        apiKey = apiKey,
+                        modelId = PRIMARY_MODEL_ID,
+                        thinkingLevel = "MINIMAL",
+                        history = history,
+                        prompt = prompt
+                    )
+                }
+                if (unaryPrimary.isNotBlank()) return unaryPrimary
+            } catch (e: TimeoutCancellationException) {
+                currentCoroutineContext().ensureActive()
+                Log.w(TAG, "Unary $PRIMARY_MODEL_ID timed out; falling back to $FALLBACK_MODEL_ID", e)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: DirectGeminiApiException) {
+                if (!isTransientDirectError(e)) throw e
+                Log.w(TAG, "Unary $PRIMARY_MODEL_ID hit transient error (${e.statusCode}); falling back to $FALLBACK_MODEL_ID", e)
+            } catch (e: Exception) {
+                if (!isTimeoutException(e)) throw e
+                Log.w(TAG, "Unary $PRIMARY_MODEL_ID hit socket timeout; falling back to $FALLBACK_MODEL_ID", e)
+            }
+        }
+
+        _chatState.value = AiChatUiState.Loading
         return withTimeout(FALLBACK_TIMEOUT_MS) {
-            streamDirectGemini(
+            generateDirectGeminiUnary(
                 apiKey = apiKey,
                 modelId = FALLBACK_MODEL_ID,
-                thinkingLevel = "MINIMAL",
+                thinkingLevel = "LOW",
                 history = history,
                 prompt = prompt
             )
         }
+    }
+
+    private fun isTransientDirectError(e: DirectGeminiApiException): Boolean {
+        if (e.statusCode in listOf(429, 500, 503, 504)) return true
+        val lower = e.message.lowercase()
+        return "timeout" in lower || "timed out" in lower ||
+            TRANSIENT_SERVER_ERROR_PHRASES.any { it in lower }
     }
 
     private suspend fun streamDirectGemini(
@@ -279,13 +337,22 @@ class AiPlanChatViewModel : ViewModel() {
         prompt: String
     ): String = withContext(Dispatchers.IO) {
         val endpoint = "https://generativelanguage.googleapis.com/v1beta/models/$modelId:streamGenerateContent?alt=sse"
+        val bodyBytes = buildDirectGeminiRequestJson(
+            systemPrompt = systemPromptText,
+            history = history,
+            prompt = prompt,
+            thinkingLevel = thinkingLevel
+        ).toString().toByteArray(Charsets.UTF_8)
+
         val connection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
-            connectTimeout = 15_000
-            readTimeout = 30_000
+            connectTimeout = 8_000
+            readTimeout = 15_000
             doOutput = true
+            setFixedLengthStreamingMode(bodyBytes.size)
             setRequestProperty("Content-Type", "application/json; charset=UTF-8")
             setRequestProperty("Accept", "text/event-stream")
+            setRequestProperty("Cache-Control", "no-cache")
             setRequestProperty("x-goog-api-key", apiKey)
         }
 
@@ -295,16 +362,9 @@ class AiPlanChatViewModel : ViewModel() {
         }
 
         try {
-            val requestBody = buildDirectGeminiRequestJson(
-                systemPrompt = systemPromptText,
-                history = history,
-                prompt = prompt,
-                thinkingLevel = thinkingLevel
-            ).toString()
-
-            OutputStreamWriter(connection.outputStream, Charsets.UTF_8).use { writer ->
-                writer.write(requestBody)
-                writer.flush()
+            connection.outputStream.use { out: OutputStream ->
+                out.write(bodyBytes)
+                out.flush()
             }
 
             val statusCode = connection.responseCode
@@ -343,8 +403,66 @@ class AiPlanChatViewModel : ViewModel() {
         }
     }
 
+    private suspend fun generateDirectGeminiUnary(
+        apiKey: String,
+        modelId: String,
+        thinkingLevel: String,
+        history: List<ChatHistoryTurn>,
+        prompt: String
+    ): String = withContext(Dispatchers.IO) {
+        val endpoint = "https://generativelanguage.googleapis.com/v1beta/models/$modelId:generateContent"
+        val bodyBytes = buildDirectGeminiRequestJson(
+            systemPrompt = systemPromptText,
+            history = history,
+            prompt = prompt,
+            thinkingLevel = thinkingLevel
+        ).toString().toByteArray(Charsets.UTF_8)
+
+        val connection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            connectTimeout = 12_000
+            readTimeout = 18_000
+            doOutput = true
+            setFixedLengthStreamingMode(bodyBytes.size)
+            setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+            setRequestProperty("Accept", "application/json")
+            setRequestProperty("Connection", "close")
+            setRequestProperty("x-goog-api-key", apiKey)
+        }
+
+        val job = currentCoroutineContext().job
+        val cancellationHandle = job.invokeOnCompletion {
+            runCatching { connection.disconnect() }
+        }
+
+        try {
+            connection.outputStream.use { out: OutputStream ->
+                out.write(bodyBytes)
+                out.flush()
+            }
+
+            val statusCode = connection.responseCode
+            if (statusCode !in 200..299) {
+                val errorText = connection.errorStream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+                val parsedMsg = runCatching {
+                    JSONObject(errorText).optJSONObject("error")?.optString("message").orEmpty()
+                }.getOrDefault("")
+                throw DirectGeminiApiException(
+                    statusCode = statusCode,
+                    message = parsedMsg.ifBlank { errorText.ifBlank { "HTTP $statusCode" } }
+                )
+            }
+
+            val responseBody = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            extractNonThoughtText(JSONObject(responseBody))
+        } finally {
+            cancellationHandle.dispose()
+            runCatching { connection.disconnect() }
+        }
+    }
+
     private fun isTransientAiFailure(e: Exception): Boolean {
-        if (e is RequestTimeoutException || e is QuotaExceededException) {
+        if (isTimeoutException(e) || e is RequestTimeoutException || e is QuotaExceededException) {
             return true
         }
         if (e is ServerException) {
@@ -473,10 +591,13 @@ internal fun buildDirectGeminiRequestJson(
         put("contents", contentsArray)
         put(
             "generationConfig",
-            JSONObject().put(
-                "thinkingConfig",
-                JSONObject().put("thinkingLevel", thinkingLevel)
-            )
+            JSONObject().apply {
+                put("maxOutputTokens", MAX_OUTPUT_TOKENS)
+                put(
+                    "thinkingConfig",
+                    JSONObject().put("thinkingLevel", thinkingLevel)
+                )
+            }
         )
     }
 }
@@ -496,4 +617,22 @@ internal fun extractNonThoughtText(responseJson: JSONObject): String {
         }
     }
     return sb.toString()
+}
+
+internal fun isTimeoutException(throwable: Throwable?): Boolean {
+    var current = throwable
+    while (current != null) {
+        if (current is TimeoutCancellationException ||
+            current is SocketTimeoutException ||
+            current is InterruptedIOException
+        ) {
+            return true
+        }
+        val msg = current.message.orEmpty().lowercase()
+        if ("timeout" in msg || "timed out" in msg || "deadline exceeded" in msg) {
+            return true
+        }
+        current = current.cause
+    }
+    return false
 }

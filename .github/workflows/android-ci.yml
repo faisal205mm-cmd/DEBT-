@@ -17,6 +17,10 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+  actions: write
+
 jobs:
   build_and_test:
     name: Build & Unit Test
@@ -80,19 +84,35 @@ jobs:
       - name: Build Debug APK
         run: ./gradlew :app:assembleDebug --stacktrace
 
-      - name: Upload unit test report
+      - name: Prune old debug and test artifacts
         if: always()
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api --paginate "repos/${{ github.repository }}/actions/artifacts" \
+            --jq '.artifacts[] | select(.expired == false and (.name == "debt-manager-debug-apk" or .name == "unit-test-report")) | .id' | \
+            while read -r artifact_id; do
+              [ -n "$artifact_id" ] && gh api -X DELETE "repos/${{ github.repository }}/actions/artifacts/$artifact_id" >/dev/null 2>&1 || true
+            done
+
+      - name: Upload unit test report
+        if: failure()
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: unit-test-report
           path: app/build/reports/tests/testDebugUnitTest/
+          retention-days: 3
           if-no-files-found: ignore
 
       - name: Upload Debug APK
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: debt-manager-debug-apk
           path: app/build/outputs/apk/debug/*.apk
+          retention-days: 3
           if-no-files-found: error
 
   release_build:
@@ -166,6 +186,7 @@ jobs:
           path: |
             app/build/outputs/apk/release/*.apk
             app/build/outputs/bundle/release/*.aab
+          retention-days: 14
           if-no-files-found: error
 
       - name: Clean up keystore
